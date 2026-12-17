@@ -5,13 +5,13 @@ import { writeFileTool, writeWorkspaceFile } from "./tools/write-file";
 import { listFilesTool, listWorkspaceFiles } from "./tools/list-files";
 import { editFileTool, editWorkspaceFile } from "./tools/edit-file";
 import { runCommandTool, runWorkspaceCommand } from "./tools/run-command";
+import { MAX_STEPS, SYSTEM_PROMPT } from "./config";
 
 const args = process.argv.slice(2);
 const task = args.join(" ").trim();
 
 const apiKey = process.env.GOOGLE_API_KEY;
 const modelName = process.env.GEMINI_MODEL;
-
 
 if (!task) {
     console.log('Usage: bun run src/index.ts "your task here"');
@@ -68,18 +68,20 @@ const modelWithTools = model.bindTools([
 
 async function main() {
     const messages: BaseMessage[] = [
-        new SystemMessage(
-            "You are Mini Devin, a helpful coding assistant. " +
-            "You can list, read, write, and edit files inside the workspace. " +
-            "You can run tests with run_workspace_command. Always read a file " +
-            "before editing it. If tests fail, read the error and try to fix it."
-        ),
+        new SystemMessage(SYSTEM_PROMPT),
         new HumanMessage(task),
     ];
 
     let response = await modelWithTools.invoke(messages);
+    let step = 0;
 
-    while (response.tool_calls && response.tool_calls?.length > 0) {
+    while (
+        response.tool_calls &&
+        response.tool_calls?.length > 0 &&
+        step < MAX_STEPS
+    ) {
+        step++;
+        console.log(`\n--- Step ${step}/${MAX_STEPS} ---`);
         messages.push(response);
 
         for (const call of response.tool_calls ?? []) {
@@ -126,7 +128,15 @@ async function main() {
         response = await modelWithTools.invoke(messages);
     }
 
-    console.log(`\n${contentToText(response.content)}`);
+    if (response.tool_calls && response.tool_calls.length > 0) {
+        console.log(
+            `\nStopped after ${MAX_STEPS} steps. ` +
+            "The task may be too large. Try breaking it into smaller tasks."
+        );
+    } else {
+        const finalText = contentToText(response.content);
+        console.log(`\n${finalText || "Gemini returned no text."}`);
+    }
 }
 
 main().catch((error) => {

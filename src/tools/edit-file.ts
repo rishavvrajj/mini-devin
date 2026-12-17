@@ -3,11 +3,11 @@ import path from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 
-const workspaceDir = path.resolve(process.cwd(), "workspace");
+import { WORKSPACE_DIR } from "../config";
 
 function resolveWorkspacePath(filePath: string): string {
-  const fullPath = path.resolve(workspaceDir, filePath);
-  const relative = path.relative(workspaceDir, fullPath);
+  const fullPath = path.resolve(WORKSPACE_DIR, filePath);
+  const relative = path.relative(WORKSPACE_DIR, fullPath);
 
   if (relative.startsWith("..") || path.isAbsolute(relative)) {
     throw new Error("You can only edit files inside the workspace folder.");
@@ -53,9 +53,8 @@ export const editFileTool = tool(
     try {
       return await editWorkspaceFile(filePath, oldText, newText);
     } catch (error) {
-      return `Error: ${
-        error instanceof Error ? error.message : String(error)
-      }`;
+      return `Error: ${error instanceof Error ? error.message : String(error)
+        }`;
     }
   },
   {

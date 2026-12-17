@@ -3,11 +3,11 @@ import path from 'node:path'
 import { tool } from '@langchain/core/tools'
 import z from 'zod'
 
-const workspaceDir = path.resolve(process.cwd(), "workspace");
+import { WORKSPACE_DIR } from "../config";
 
 function resolveWorkspacePath(input: string): string {
-    const fullPath = path.resolve(workspaceDir, input);
-    const relative = path.relative(workspaceDir, fullPath);
+    const fullPath = path.resolve(WORKSPACE_DIR, input);
+    const relative = path.relative(WORKSPACE_DIR, fullPath);
 
     if (relative.startsWith("..") || path.isAbsolute(relative)) {
         throw new Error("You can only list files inside the workspace folder.");
@@ -30,7 +30,7 @@ export async function listWorkspaceFiles(directory = "."): Promise<string[]> {
 
             const fullPath = path.join(current, entry.name)
             const relativePath = path
-                .relative(workspaceDir, fullPath)
+                .relative(WORKSPACE_DIR, fullPath)
                 .split(path.sep)
                 .join("/");
 

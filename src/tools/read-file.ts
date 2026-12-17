@@ -3,11 +3,11 @@ import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { z } from "zod"
 
-const workspaceDir = path.resolve(process.cwd(), "workspace")
+const WORKSPACE_DIR = path.resolve(process.cwd(), "workspace")
 
 export async function readWorkspaceFile(filePath: string): Promise<string> {
-    const fullPath = path.resolve(workspaceDir, filePath);
-    const relative = path.relative(workspaceDir, fullPath);
+    const fullPath = path.resolve(WORKSPACE_DIR, filePath);
+    const relative = path.relative(WORKSPACE_DIR, fullPath);
 
     if (relative.startsWith("..") || path.isAbsolute(relative)) {
         throw new Error("You can only read files inside the workspace folder.");
