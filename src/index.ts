@@ -4,6 +4,7 @@ import { readFileTool, readWorkspaceFile } from "./tools/read-file";
 import { writeFileTool, writeWorkspaceFile } from "./tools/write-file";
 import { listFilesTool, listWorkspaceFiles } from "./tools/list-files";
 import { editFileTool, editWorkspaceFile } from "./tools/edit-file";
+import { runCommandTool, runWorkspaceCommand } from "./tools/run-command";
 
 const args = process.argv.slice(2);
 const task = args.join(" ").trim();
@@ -61,17 +62,17 @@ const modelWithTools = model.bindTools([
     readFileTool,
     writeFileTool,
     listFilesTool,
-    editFileTool
+    editFileTool,
+    runCommandTool
 ]);
 
 async function main() {
     const messages: BaseMessage[] = [
         new SystemMessage(
             "You are Mini Devin, a helpful coding assistant. " +
-            "You can list files with list_workspace_files, read files with " +
-            "read_workspace_file, write files with write_workspace_file, and " +
-            "edit files with edit_workspace_file. Always read a file before " +
-            "editing it. Only use paths inside the workspace folder."
+            "You can list, read, write, and edit files inside the workspace. " +
+            "You can run tests with run_workspace_command. Always read a file " +
+            "before editing it. If tests fail, read the error and try to fix it."
         ),
         new HumanMessage(task),
     ];
@@ -103,6 +104,10 @@ async function main() {
                     const newText = String(call.args.newText ?? "");
                     console.log(`Editing: ${filePath}`);
                     result = await editWorkspaceFile(filePath, oldText, newText);
+                } else if (call.name === "run_workspace_command") {
+                    const command = String(call.args.command ?? "");
+                    console.log(`Running: ${command}`);
+                    result = await runWorkspaceCommand(command);
                 } else {
                     result = `Error: unknown tool ${call.name}`;
                 }
