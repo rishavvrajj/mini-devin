@@ -1,11 +1,14 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
-import { BaseMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
 import { readFileTool, readWorkspaceFile } from "./tools/read-file";
 import { writeFileTool, writeWorkspaceFile } from "./tools/write-file";
 import { listFilesTool, listWorkspaceFiles } from "./tools/list-files";
 import { editFileTool, editWorkspaceFile } from "./tools/edit-file";
 import { runCommandTool, runWorkspaceCommand } from "./tools/run-command";
 import { MAX_STEPS, SYSTEM_PROMPT } from "./config";
+import { contentToText } from "./text";
+import { createPlan } from "./planner";
+import { verifyTask } from "./verifier";
 
 const args = process.argv.slice(2);
 const task = args.join(" ").trim();
@@ -34,30 +37,6 @@ const model = new ChatGoogleGenerativeAI({
     temperature: 0,
 })
 
-function contentToText(content: unknown): string {
-    if (typeof content === "string") {
-        return content;
-    }
-
-    if (Array.isArray(content)) {
-        return content
-            .map((part) => {
-                if (typeof part === "string") {
-                    return part;
-                }
-
-                if (part && typeof part === "object" && "text" in part) {
-                    return String((part as { text?: unknown }).text ?? "");
-                }
-
-                return "";
-            })
-            .join("");
-    }
-
-    return String(content ?? "");
-}
-
 const modelWithTools = model.bindTools([
     readFileTool,
     writeFileTool,
@@ -66,14 +45,9 @@ const modelWithTools = model.bindTools([
     runCommandTool
 ]);
 
-async function main() {
-    const messages: BaseMessage[] = [
-        new SystemMessage(SYSTEM_PROMPT),
-        new HumanMessage(task),
-    ];
-
-    let response = await modelWithTools.invoke(messages);
+async function runToolLoop(messages: BaseMessage[], actionLog: string[]): Promise<AIMessage> {
     let step = 0;
+    let response = await modelWithTools.invoke(messages)
 
     while (
         response.tool_calls &&
@@ -117,6 +91,12 @@ async function main() {
                 result = `Error: ${error instanceof Error ? error.message : String(error)}`
             }
 
+            actionLog.push(
+                `Tool: ${call.name}\n` +
+                `Input: ${JSON.stringify(call.args)}\n` +
+                `Result: ${result.slice(0, 800)}`
+            );
+
             messages.push(
                 new ToolMessage({
                     content: result,
@@ -128,14 +108,56 @@ async function main() {
         response = await modelWithTools.invoke(messages);
     }
 
+    return response
+}
+
+async function main() {
+    console.log("Planning...\n");
+    const plan = await createPlan(model, task);
+    console.log(plan);
+    console.log("\n--- Executing plan ---\n");
+
+    const messages: BaseMessage[] = [
+        new SystemMessage(SYSTEM_PROMPT),
+        new HumanMessage(
+            `Task: ${task}\n\nPlan:\n${plan}\n\n` +
+            "Follow this plan. Use tools when needed. " +
+            "If the plan stops making sense, adapt it."
+        ),
+    ];
+
+    const actionLog: string[] = [];
+    let response = await runToolLoop(messages, actionLog);
+
     if (response.tool_calls && response.tool_calls.length > 0) {
         console.log(
             `\nStopped after ${MAX_STEPS} steps. ` +
             "The task may be too large. Try breaking it into smaller tasks."
         );
+        return;
+    }
+
+    const finalText = contentToText(response.content);
+
+    console.log(`\n${finalText || "Gemini returned no text."}`);
+
+    console.log("\nVerifying result...\n");
+
+    const verification = await verifyTask(
+        model,
+        task,
+        plan,
+        actionLog.join("\n\n"),
+        finalText
+    );
+  
+    console.log(`\n${finalText || "Gemini returned no text."}`);
+
+    if (verification.passed) {
+        console.log(`Verification passed: ${verification.reason}`);
     } else {
-        const finalText = contentToText(response.content);
-        console.log(`\n${finalText || "Gemini returned no text."}`);
+        console.log(`Verification failed: ${verification.reason}`);
+        console.log("The task may not be fully complete. Try a smaller task or check the workspace.");
     }
 }
 
