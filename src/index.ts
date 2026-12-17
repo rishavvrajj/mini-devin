@@ -3,6 +3,7 @@ import { BaseMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchai
 import { readFileTool, readWorkspaceFile } from "./tools/read-file";
 import { writeFileTool, writeWorkspaceFile } from "./tools/write-file";
 import { listFilesTool, listWorkspaceFiles } from "./tools/list-files";
+import { editFileTool, editWorkspaceFile } from "./tools/edit-file";
 
 const args = process.argv.slice(2);
 const task = args.join(" ").trim();
@@ -32,15 +33,45 @@ const model = new ChatGoogleGenerativeAI({
     temperature: 0,
 })
 
-const modelWithTools = model.bindTools([readFileTool, writeFileTool, listFilesTool]);
+function contentToText(content: unknown): string {
+    if (typeof content === "string") {
+        return content;
+    }
+
+    if (Array.isArray(content)) {
+        return content
+            .map((part) => {
+                if (typeof part === "string") {
+                    return part;
+                }
+
+                if (part && typeof part === "object" && "text" in part) {
+                    return String((part as { text?: unknown }).text ?? "");
+                }
+
+                return "";
+            })
+            .join("");
+    }
+
+    return String(content ?? "");
+}
+
+const modelWithTools = model.bindTools([
+    readFileTool,
+    writeFileTool,
+    listFilesTool,
+    editFileTool
+]);
 
 async function main() {
     const messages: BaseMessage[] = [
         new SystemMessage(
             "You are Mini Devin, a helpful coding assistant. " +
             "You can list files with list_workspace_files, read files with " +
-            "read_workspace_file, and write files with write_workspace_file. " +
-            "Only use paths inside the workspace folder. Be concise and practical."
+            "read_workspace_file, write files with write_workspace_file, and " +
+            "edit files with edit_workspace_file. Always read a file before " +
+            "editing it. Only use paths inside the workspace folder."
         ),
         new HumanMessage(task),
     ];
@@ -67,6 +98,11 @@ async function main() {
                     console.log(`Listing: ${directory}`);
                     const files = await listWorkspaceFiles(directory);
                     result = files.length > 0 ? files.join("\n") : "No files found.";
+                } else if (call.name === "edit_workspace_file") {
+                    const oldText = String(call.args.oldText ?? "");
+                    const newText = String(call.args.newText ?? "");
+                    console.log(`Editing: ${filePath}`);
+                    result = await editWorkspaceFile(filePath, oldText, newText);
                 } else {
                     result = `Error: unknown tool ${call.name}`;
                 }
@@ -85,7 +121,7 @@ async function main() {
         response = await modelWithTools.invoke(messages);
     }
 
-    console.log(`\n${response.content || "Gemini returned no text."}`);
+    console.log(`\n${contentToText(response.content)}`);
 }
 
 main().catch((error) => {

@@ -5,7 +5,7 @@ describe("readWorkspaceFile", () => {
   test("reads a file inside the workspace", async () => {
     const content = await readWorkspaceFile("hello.txt");
 
-    expect(content).toContain("Hello from the workspace!");
+    expect(content).toContain("Hello from Mini Devin!");
   });
 
   test("blocks files outside the workspace", async () => {
