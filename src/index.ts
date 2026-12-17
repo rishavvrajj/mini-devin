@@ -1,7 +1,8 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { BaseMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
 import { readFileTool, readWorkspaceFile } from "./tools/read-file";
-import { writeWorkspaceFile } from "./tools/write-file";
+import { writeFileTool, writeWorkspaceFile } from "./tools/write-file";
+import { listFilesTool, listWorkspaceFiles } from "./tools/list-files";
 
 const args = process.argv.slice(2);
 const task = args.join(" ").trim();
@@ -31,15 +32,15 @@ const model = new ChatGoogleGenerativeAI({
     temperature: 0,
 })
 
-const modelWithTools = model.bindTools([readFileTool]);
+const modelWithTools = model.bindTools([readFileTool, writeFileTool, listFilesTool]);
 
 async function main() {
     const messages: BaseMessage[] = [
         new SystemMessage(
             "You are Mini Devin, a helpful coding assistant. " +
-            "You can read files with read_workspace_file and write files " +
-            "with write_workspace_file. Only use paths inside the workspace " +
-            "folder. Be concise and practical."
+            "You can list files with list_workspace_files, read files with " +
+            "read_workspace_file, and write files with write_workspace_file. " +
+            "Only use paths inside the workspace folder. Be concise and practical."
         ),
         new HumanMessage(task),
     ];
@@ -61,6 +62,11 @@ async function main() {
                     const content = String(call.args.content ?? "");
                     console.log(`Writing: ${filePath}`);
                     result = await writeWorkspaceFile(filePath, content);
+                } else if (call.name === "list_workspace_files") {
+                    const directory = String(call.args.directory ?? ".");
+                    console.log(`Listing: ${directory}`);
+                    const files = await listWorkspaceFiles(directory);
+                    result = files.length > 0 ? files.join("\n") : "No files found.";
                 } else {
                     result = `Error: unknown tool ${call.name}`;
                 }
