@@ -1,9 +1,7 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { BaseMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
 import { readFileTool, readWorkspaceFile } from "./tools/read-file";
-
-const projectName = "Mini Devin";
-const version = "0.1.0";
+import { writeWorkspaceFile } from "./tools/write-file";
 
 const args = process.argv.slice(2);
 const task = args.join(" ").trim();
@@ -35,54 +33,37 @@ const model = new ChatGoogleGenerativeAI({
 
 const modelWithTools = model.bindTools([readFileTool]);
 
-function contentToText(content: unknown): string {
-  if (typeof content === "string") {
-    return content;
-  }
-
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => {
-        if (typeof part === "string") {
-          return part;
-        }
-
-        if (part && typeof part === "object" && "text" in part) {
-          return String((part as { text?: unknown }).text ?? "");
-        }
-
-        return "";
-      })
-      .join("");
-  }
-
-  return String(content);
-}
-
 async function main() {
     const messages: BaseMessage[] = [
         new SystemMessage(
             "You are Mini Devin, a helpful coding assistant. " +
-            "You can read files inside the workspace folder using the " +
-            "read_workspace_file tool. Use the tool when the user asks about " +
-            "a file. Be concise and practical."
+            "You can read files with read_workspace_file and write files " +
+            "with write_workspace_file. Only use paths inside the workspace " +
+            "folder. Be concise and practical."
         ),
         new HumanMessage(task),
     ];
 
     let response = await modelWithTools.invoke(messages);
 
-    while (response.tool_call_chunks && (response.tool_calls?.length ?? 0) > 0) {
+    while (response.tool_calls && response.tool_calls?.length > 0) {
         messages.push(response);
 
         for (const call of response.tool_calls ?? []) {
             const filePath = String(call.args.filePath ?? "");
-            console.log(`Reading: ${filePath}`);
-
             let result: string;
 
             try {
-                result = await readWorkspaceFile(filePath);
+                if (call.name === "read_workspace_file") {
+                    console.log(`Reading: ${filePath}`);
+                    result = await readWorkspaceFile(filePath);
+                } else if (call.name === "write_workspace_file") {
+                    const content = String(call.args.content ?? "");
+                    console.log(`Writing: ${filePath}`);
+                    result = await writeWorkspaceFile(filePath, content);
+                } else {
+                    result = `Error: unknown tool ${call.name}`;
+                }
             } catch (error) {
                 result = `Error: ${error instanceof Error ? error.message : String(error)}`
             }
@@ -98,7 +79,7 @@ async function main() {
         response = await modelWithTools.invoke(messages);
     }
 
-    console.log(`\n${contentToText(response.content)}`);
+    console.log(`\n${response.content || "Gemini returned no text."}`);
 }
 
 main().catch((error) => {
