@@ -1,18 +1,16 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
-import { MAX_STEPS } from "../config"
+import { MAX_STEPS, SANDBOX_IMAGE, WORKSPACE_DIR } from "../config"
 import { contentToText } from "../utils/text";
 import { createPlan } from "./planner";
 import { verifyTask } from "./verifier";
-import { readFileTool, readWorkspaceFile } from "../tools/read-file";
-import { writeFileTool, writeWorkspaceFile } from "../tools/write-file";
-import { listFilesTool, listWorkspaceFiles } from "../tools/list-files";
-import { editFileTool, editWorkspaceFile } from "../tools/edit-file";
-import { runCommandTool, runWorkspaceCommand } from "../tools/run-command";
+import { listWorkspaceFiles } from "../tools/list-files";
 import { createModel } from "../utils/model";
 import { buildAgentInput, SYSTEM_PROMPT } from "./prompt";
 import { logger } from "../utils/logger";
 import { previewToolCalls } from "../sandbox/dry-run";
+import { bashTool, runBash, formatResult, type ProcessRunner } from "../tools/bash";
+import { withDockerSandbox, type DockerOptions } from "../sandbox/docker";
 
 export type AgentOptions = {
     dryRun?: boolean;
@@ -22,16 +20,13 @@ export async function runAgent(task: string, options: AgentOptions = {}): Promis
     const model = createModel();
 
     const modelWithTools = model.bindTools([
-        readFileTool,
-        writeFileTool,
-        listFilesTool,
-        editFileTool,
-        runCommandTool
+        bashTool,
     ]);
 
     async function runToolLoop(
         messages: BaseMessage[],
-        actionLog: string[]
+        actionLog: string[],
+        runner: ProcessRunner,
     ): Promise<AIMessage> {
         let step = 0;
         let response = await modelWithTools.invoke(messages);
@@ -46,54 +41,37 @@ export async function runAgent(task: string, options: AgentOptions = {}): Promis
             messages.push(response);
 
             for (const call of response.tool_calls ?? []) {
-                const filePath = String(call.args.filePath ?? "");
+                const command = String(call.args.command ?? "");
                 logger.debug(`Calling ${call.name} with ${JSON.stringify(call.args)}`);
                 const startedAt = Date.now();
+
                 let result: string;
 
                 try {
-                    if (call.name === "read_workspace_file") {
-                        logger.tool("Reading", filePath)
-                        result = await readWorkspaceFile(filePath);
-                    } else if (call.name === "write_workspace_file") {
-                        const content = String(call.args.content ?? "");
-                        logger.tool("Writing", filePath);
-                        result = await writeWorkspaceFile(filePath, content);
-                    } else if (call.name === "list_workspace_files") {
-                        const directory = String(call.args.directory ?? ".");
-                        logger.tool("Listing", directory);
-                        const files = await listWorkspaceFiles(directory);
-                        result = files.length > 0 ? files.join("\n") : "No files found.";
-                    } else if (call.name === "edit_workspace_file") {
-                        const oldText = String(call.args.oldText ?? "");
-                        const newText = String(call.args.newText ?? "");
-                        console.log("Editing", filePath);
-                        result = await editWorkspaceFile(filePath, oldText, newText);
-                    } else if (call.name === "run_workspace_command") {
-                        const command = String(call.args.command ?? "");
-                        console.log("Running", command);
-                        result = await runWorkspaceCommand(command);
+                    if (call.name === "bash") {
+                        logger.tool("Bash", command);
+                        result = formatResult(await runBash(command, WORKSPACE_DIR, runner));
                     } else {
                         result = `Error: unknown tool ${call.name}`;
                     }
                 } catch (error) {
-                    result = `Error: ${error instanceof Error ? error.message : String(error)}`
+                    result = `Error: ${error instanceof Error ? error.message : String(error)}`;
                 }
 
-                logger.debug(`${call.name} finished in ${Date.now() - startedAt}ms`); logger.debug(`${call.name} finished in ${Date.now() - startedAt}ms`);
+                logger.debug(`${call.name} finished in ${Date.now() - startedAt}ms`);
 
                 actionLog.push(
                     `Tool: ${call.name}\n` +
                     `Input: ${JSON.stringify(call.args)}\n` +
-                    `Result: ${result.slice(0, 800)}`
+                    `Result: ${result.slice(0, 800)}`,
                 );
 
                 messages.push(
                     new ToolMessage({
                         content: result,
                         tool_call_id: call.id ?? "",
-                    })
-                )
+                    }),
+                );
             }
 
             response = await modelWithTools.invoke(messages);
@@ -101,6 +79,17 @@ export async function runAgent(task: string, options: AgentOptions = {}): Promis
 
         return response;
     }
+
+    const sandboxOptions: DockerOptions = {
+        container: `mini-devin-${process.pid}-${Date.now()}`,
+        image: SANDBOX_IMAGE,
+        mountSource: WORKSPACE_DIR,
+    };
+
+    const execute = (messages: BaseMessage[], actionLog: string[]) =>
+        withDockerSandbox(sandboxOptions, (runner) =>
+            runToolLoop(messages, actionLog, runner)
+        );
 
     logger.section("Planning");
     const workspaceFiles = await listWorkspaceFiles(".");
@@ -130,7 +119,7 @@ export async function runAgent(task: string, options: AgentOptions = {}): Promis
     ];
 
     const actionLog: string[] = [];
-    let response = await runToolLoop(messages, actionLog);
+    let response = await execute(messages, actionLog);
 
     if (response.tool_calls && response.tool_calls.length > 0) {
         logger.warn(
@@ -166,7 +155,7 @@ export async function runAgent(task: string, options: AgentOptions = {}): Promis
             )
         );
 
-        response = await runToolLoop(messages, actionLog);
+        response = await execute(messages, actionLog);
 
         if (response.tool_calls && response.tool_calls.length > 0) {
             console.log(
