@@ -1,19 +1,16 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
-import { contentToText } from "./text";
+import { contentToText } from "../utils/text";
+import { buildPlannerInput, PLANNER_SYSTEM_PROMPT } from "./prompt";
 
 export async function createPlan(
   model: ChatGoogleGenerativeAI,
-  task: string
+  task: string,
+  workspaceFiles: string[],
 ): Promise<string> {
   const response = await model.invoke([
-    new SystemMessage(
-      "You are the planning part of a coding agent. " +
-        "Write a short numbered plan with 3 to 6 steps. " +
-        "Do not use tools. Do not write code. " +
-        "Each step must be concrete and testable."
-    ),
-    new HumanMessage(`Task: ${task}`),
+    new SystemMessage(PLANNER_SYSTEM_PROMPT),
+    new HumanMessage(buildPlannerInput(task, workspaceFiles)),
   ]);
 
   const plan = contentToText(response.content).trim();
