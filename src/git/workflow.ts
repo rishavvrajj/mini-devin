@@ -113,6 +113,15 @@ export async function commitChanges(
   return runner(["rev-parse", "--short", "HEAD"], repoDir);
 }
 
+export async function setRemoteUrl(
+  remote: string,
+  url: string,
+  repoDir: string,
+  runner: GitRunner = realGitRunner,
+): Promise<void> {
+  await runner(["remote", "set-url", remote, url], repoDir);
+}
+
 export async function pushBranch(
   branch: string,
   repoDir: string,

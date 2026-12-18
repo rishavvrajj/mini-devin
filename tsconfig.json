@@ -26,5 +26,7 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
-  }
+  },
+  // Cloned task repos live here; don't typecheck them as part of Mini Devin.
+  "exclude": ["node_modules", "workspace"]
 }

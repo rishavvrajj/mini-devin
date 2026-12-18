@@ -1,28 +1,36 @@
 import { runAgent } from "./agent/agent";
+import { parseArgs } from "./cli";
 import { logger } from "./utils/logger";
 import { getModelConfig } from "./utils/model";
+import { redactToken } from "./git/workflow";
 
-const args = process.argv.slice(2);
-const dryRun = args.includes("--dry-run");
-const task = args
-    .filter((arg) => arg !== "--dry-run")
-    .join(" ")
-    .trim();
+let args;
+try {
+  args = parseArgs(process.argv.slice(2));
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+}
 
-if (!task) {
-    console.log('Usage: bun run src/index.ts [--dry-run] "your task here"');
-    process.exit(1);
+if (!args.task) {
+  console.log(
+    'Usage: bun run src/index.ts [--repo <github-url>] [--dry-run] "your task here"',
+  );
+  process.exit(1);
 }
 
 try {
-    getModelConfig();
+  getModelConfig();
 } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
-    process.exit(1);
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
 }
 
-runAgent(task, { dryRun }).catch((error) => {
-    logger.error("Something went wrong:");
-    logger.error(error instanceof Error ? error.message : error);
-    process.exit(1);
-})
+runAgent(args.task, { dryRun: args.dryRun, repoUrl: args.repo }).catch((error) => {
+  const raw = error instanceof Error ? error.message : String(error);
+  // Never print the token (git remotes and some API errors can include it).
+  const safe = redactToken(raw, process.env.GITHUB_TOKEN ?? "");
+  logger.error("Something went wrong:");
+  logger.error(safe);
+  process.exit(1);
+});

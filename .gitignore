@@ -1,6 +1,9 @@
 # dependencies (bun install)
 node_modules
 
+# task repos cloned by Mini Devin (keep tracked fixture files in workspace/)
+workspace/*/
+
 # output
 out
 dist
