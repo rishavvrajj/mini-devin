@@ -49,10 +49,17 @@ export type AgentOptions = {
     repoUrl?: string;
 };
 
+export type AgentResult = {
+    summary: string;
+    workspace: string;
+    branch?: string;
+    prUrl?: string;
+};
+
 export async function runAgent(
     task: string,
     options: AgentOptions = {},
-): Promise<void> {
+): Promise<AgentResult> {
     const { dryRun = false, repoUrl } = options;
     const model = createModel();
 
@@ -187,7 +194,7 @@ export async function runAgent(
             logger.info(
                 "\nDry run complete. No files were created, edited, or deleted.",
             );
-            return;
+            return { summary: "", workspace: repoDir };
         }
 
         logger.section("Executing Plan");
@@ -205,7 +212,7 @@ export async function runAgent(
                 `Stopped after ${MAX_STEPS} steps. ` +
                 "The task may be too large. Try breaking it into smaller tasks.",
             );
-            return;
+            return { summary: "", workspace: repoDir };
         }
 
         let finalText = contentToText(response.content);
@@ -241,7 +248,7 @@ export async function runAgent(
                     `\nStopped after ${MAX_STEPS} steps during the retry. ` +
                     "Try a smaller task.",
                 );
-                return;
+                return { summary: finalText, workspace: repoDir };
             }
 
             finalText = contentToText(response.content);
@@ -264,7 +271,7 @@ export async function runAgent(
         } else {
             logger.warn(`Verification failed after retry: ${verification.reason}`);
             console.log("The task may need to be split into smaller steps.");
-            return; // don't publish a failed task
+            return { summary: finalText, workspace: repoDir }; // don't publish a failed task
         }
 
         // Publishing is orchestrator-owned. The model never runs git.
@@ -273,7 +280,7 @@ export async function runAgent(
             const changed = await hasChanges(repoDir);
             if (!changed) {
                 logger.warn("No file changes detected. Skipping commit, push, and PR.");
-                return;
+                return { summary: finalText, branch, workspace: repoDir };
             }
 
             const sha = await commitChanges(task, repoDir);
@@ -303,7 +310,10 @@ export async function runAgent(
 
             logger.success(`Pull request: ${prUrl}`);
             console.log(prUrl); // the deliverable the user asked for
+            return { summary: finalText, branch, workspace: repoDir, prUrl };
         }
+
+        return { summary: finalText, branch, workspace: repoDir };
     } catch (error) {
         const raw = error instanceof Error ? error.message : String(error);
         // Redact before rethrowing: git errors can include the authenticated URL.

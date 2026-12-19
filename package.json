@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "bun run src/index.ts",
+    "server": "bun run src/server.ts",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit"
   },
